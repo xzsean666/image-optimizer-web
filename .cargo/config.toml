@@ -1,0 +1,2 @@
+[env]
+CFLAGS_wasm32_unknown_unknown = "-isystem /usr/include/wasm32-wasi -D__wasi__"

@@ -1,0 +1,62 @@
+{
+  "name": "image-optimizer-web",
+  "version": "0.1.0",
+  "description": "Pure browser WebAssembly image optimizer (JPEG, PNG, WebP, AVIF, GIF, animated WebP/GIF) powered by imgopt",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xzsean666/image-optimizer-web.git"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
+    "./wasm": {
+      "types": "./wasm/imgopt_wasm.d.ts",
+      "import": "./wasm/imgopt_wasm.js"
+    },
+    "./wasm/imgopt_wasm_bg.wasm": "./wasm/imgopt_wasm_bg.wasm"
+  },
+  "files": [
+    "dist",
+    "wasm",
+    "docs",
+    "README.md"
+  ],
+  "scripts": {
+    "prepare": "tsup",
+    "build": "tsup",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "demo": "node scripts/serve-demo.mjs"
+  },
+  "keywords": [
+    "image-optimizer",
+    "wasm",
+    "webassembly",
+    "webp",
+    "avif",
+    "png",
+    "jpeg",
+    "gif",
+    "oxipng",
+    "ssim",
+    "browser",
+    "web-worker"
+  ],
+  "devDependencies": {
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.0"
+  }
+}
