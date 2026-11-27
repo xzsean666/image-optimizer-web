@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OPTIK // Image Optimizer Web — Pure WASM Darkroom</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230D0E10'/%3E%3Crect x='6' y='6' width='52' height='52' rx='6' fill='none' stroke='%23FF4D1C' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23F5F2EB' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%2310E89A'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead reveal" style="--delay: 0ms">
+      <div class="masthead-left">
+        <div class="eyebrow">
+          <span class="eyebrow-index">01</span>
+          <span class="eyebrow-sep">/</span>
+          <span>CLIENT-SIDE WASM OPTICAL ENGINE</span>
+        </div>
+        <h1 class="brand-title">
+          IMAGE OPTIMIZER <span class="brand-accent">LAB</span>
+        </h1>
+        <p class="subtitle">
+          纯浏览器端 WebAssembly + Web Worker：支持优化主图与缩略图双输出、文件夹批量处理、Ctrl+V 粘贴与 ZIP 打包
+        </p>
+      </div>
+
+      <div class="telemetry-strip" aria-live="polite">
+        <div id="avif-badge" class="telemetry-pill pill-muted">
+          <span class="pill-dot"></span>
+          <span class="pill-text">AVIF 解码检测中...</span>
+        </div>
+        <div id="engine-badge" class="telemetry-pill pill-loading" data-status="loading">
+          <span class="pill-dot"></span>
+          <span class="pill-text">WASM 引擎加载中...</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="workbench">
+      <aside class="control-deck reveal" style="--delay: 80ms" aria-label="压缩参数控制面板">
+        <div class="deck-header">
+          <span class="deck-tag">参数校准</span>
+          <span class="deck-code">主图 · 缩略图 · 打包</span>
+        </div>
+
+        <div class="control-group">
+          <span class="field-label">压缩预设 (Preset)</span>
+          <div class="preset-pills" role="group" aria-label="快速预设">
+            <button type="button" class="preset-pill is-active" data-preset="balanced">
+              <strong>均衡推荐</strong>
+              <small>SSIM 0.92</small>
+            </button>
+            <button type="button" class="preset-pill" data-preset="maximum">
+              <strong>高清画质</strong>
+              <small>SSIM 0.97</small>
+            </button>
+            <button type="button" class="preset-pill" data-preset="aggressive">
+              <strong>极限瘦身</strong>
+              <small>SSIM 0.85</small>
+            </button>
+          </div>
+          <select id="preset" class="sr-only-select" aria-label="预设 (Preset)">
+            <option value="balanced" selected>Balanced (SSIM 0.92)</option>
+            <option value="maximum">Maximum (SSIM 0.97)</option>
+            <option value="aggressive">Aggressive (SSIM 0.85)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label class="field">
+            <span class="field-label">主图输出格式 (Format Policy)</span>
+            <select id="outputFormat">
+              <option value="preserve" selected>保持原格式 (Preserve)</option>
+              <option value="auto">智能最小体积 (推荐：原格式/WebP/AVIF)</option>
+              <option value="webp">智能尝试 WebP (更小才转)</option>
+              <option value="avif">智能尝试 AVIF (更小才转)</option>
+              <option value="force-webp">强制转为 WebP</option>
+              <option value="force-avif">强制转为 AVIF</option>
+              <option value="jpeg">强制转为 JPEG</option>
+              <option value="png">强制转为 PNG</option>
+              <option value="gif">强制转为 GIF</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="control-group slider-stack">
+          <label class="field">
+            <span class="field-row">
+              <span class="field-label">目标画质 (SSIM)</span>
+              <output id="qualityVal" class="mono-readout">0.92</output>
+            </span>
+            <input id="qualityTarget" type="range" min="0.70" max="1.00" step="0.01" value="0.92" />
+            <span class="slider-hints"><span>体积更小 (0.70)</span><span>接近无损 (1.00)</span></span>
+          </label>
+
+          <label class="field">
+            <span class="field-row">
+              <span class="field-label">压缩力度 (Effort)</span>
+              <output id="effortVal" class="mono-readout">4</output>
+            </span>
+            <input id="effort" type="range" min="1" max="6" step="1" value="4" />
+            <span class="slider-hints"><span>速度最快 (1)</span><span>压缩最深 (6)</span></span>
+          </label>
+        </div>
+
+        <div class="control-divider"></div>
+
+        <!-- Thumbnail Output Mode -->
+        <div class="control-group thumb-box">
+          <div class="field-row">
+            <span class="field-label">缩略图生成选项</span>
+            <span id="thumbActiveTag" class="thumb-status-tag hidden">THUMB</span>
+          </div>
+
+          <div class="thumb-mode-pills" role="group" aria-label="缩略图输出模式">
+            <button type="button" class="thumb-mode-pill is-active" data-thumb-mode="none">仅输出主图</button>
+            <button type="button" class="thumb-mode-pill" data-thumb-mode="both">同时生成双图</button>
+            <button type="button" class="thumb-mode-pill" data-thumb-mode="only">仅输出缩略图</button>
+          </div>
+          <select id="thumbnailMode" class="sr-only-select" aria-label="缩略图输出模式">
+            <option value="none" selected>仅输出主图</option>
+            <option value="both">同时生成优化图与缩略图</option>
+            <option value="only">仅输出缩略图</option>
+          </select>
+
+          <div id="thumbConfigPanel" class="thumb-config hidden">
+            <div class="thumb-pills" role="group" aria-label="缩略图快捷尺寸">
+              <button type="button" class="thumb-pill" data-thumb="128x128-cover">128×128</button>
+              <button type="button" class="thumb-pill is-active" data-thumb="256x256-cover">256×256</button>
+              <button type="button" class="thumb-pill" data-thumb="400x400-cover">400×400</button>
+              <button type="button" class="thumb-pill" data-thumb="640x640-contain">640适应</button>
+              <button type="button" class="thumb-pill" data-thumb="320x180-cover">16:9封面</button>
+              <button type="button" class="thumb-pill" data-thumb="custom">自定义</button>
+            </div>
+            <select id="thumbnailPreset" class="sr-only-select" aria-label="缩略图快捷尺寸">
+              <option value="128x128-cover">128×128 头像/Icon</option>
+              <option value="256x256-cover" selected>256×256 列表缩略图</option>
+              <option value="400x400-cover">400×400 方形卡片</option>
+              <option value="640x640-contain">640×640 电商预览</option>
+              <option value="320x180-cover">320×180 16:9 封面</option>
+              <option value="custom">自定义</option>
+            </select>
+
+            <div class="two-col">
+              <label class="field">
+                <span class="field-label">缩略图宽 (px)</span>
+                <input id="thumbWidth" type="number" min="16" max="4096" value="256" />
+              </label>
+              <label class="field">
+                <span class="field-label">缩略图高 (px)</span>
+                <input id="thumbHeight" type="number" min="16" max="4096" value="256" />
+              </label>
+            </div>
+
+            <div class="two-col">
+              <label class="field">
+                <span class="field-label">裁剪模式</span>
+                <select id="thumbResizeMode">
+                  <option value="cover" selected>Cover · 居中裁剪</option>
+                  <option value="contain">Contain · 等比完整</option>
+                  <option value="scale_down">Scale Down · 仅缩小</option>
+                  <option value="exact">Exact · 精确拉伸</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">缩略图格式</span>
+                <select id="thumbOutputFormat">
+                  <option value="follow" selected>跟随主图格式</option>
+                  <option value="force-webp">强制 WebP (推荐)</option>
+                  <option value="force-avif">强制 AVIF</option>
+                  <option value="jpeg">强制 JPEG</option>
+                  <option value="png">强制 PNG</option>
+                </select>
+              </label>
+            </div>
+
+            <p id="thumbModeHint" class="thumb-hint">
+              ZIP 打包将自动分为 <code>optimized/</code> 主图目录与 <code>thumbs/</code> 缩略图目录
+            </p>
+          </div>
+        </div>
+
+        <!-- Main Image Resize -->
+        <div id="mainResizeSection" class="control-group">
+          <div class="control-group two-col">
+            <label class="field">
+              <span class="field-label">主图宽度 (px)</span>
+              <input id="resizeWidth" type="number" min="1" max="16384" placeholder="保持原宽" />
+            </label>
+            <label class="field">
+              <span class="field-label">主图高度 (px)</span>
+              <input id="resizeHeight" type="number" min="1" max="16384" placeholder="按比例" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span class="field-label">主图缩放模式 (Resize Mode)</span>
+            <select id="resizeMode">
+              <option value="scale_down" selected>仅缩小不放大 (Scale Down)</option>
+              <option value="contain">等比适应框内 (Contain)</option>
+              <option value="cover">居中裁剪填充 (Cover)</option>
+              <option value="exact">精确强制拉伸 (Exact)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="control-group">
+          <label class="field">
+            <span class="field-label">元数据与隐私 (Metadata)</span>
+            <select id="metadataPolicy">
+              <option value="strip_all" selected>全部剥离（删 EXIF 定位/相机信息，最省流）</option>
+              <option value="preserve_icc">仅保留 ICC 色彩配置</option>
+              <option value="preserve_all">保留全部元数据 (EXIF/ICC/XMP)</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="toggle-row">
+          <input id="convertToSrgb" type="checkbox" checked />
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">剥离 ICC 时自动将广色域转换为 sRGB（防止偏色）</span>
+        </label>
+
+        <div id="dirtyNotice" class="dirty-notice hidden">
+          <span>参数已修改</span>
+          <button id="dirtyRerunBtn" type="button" class="btn btn-primary btn-xs">立即重新处理</button>
+        </div>
+
+        <footer class="deck-footnote">
+          <span>本地计算 · 零上传</span>
+          <code>imgopt-wasm · Web Worker</code>
+        </footer>
+      </aside>
+
+      <section class="stage-column">
+        <section id="dropzone" class="aperture reveal" style="--delay: 140ms" aria-label="图片及文件夹投放区">
+          <span class="aperture-corner tl" aria-hidden="true"></span>
+          <span class="aperture-corner tr" aria-hidden="true"></span>
+          <span class="aperture-corner bl" aria-hidden="true"></span>
+          <span class="aperture-corner br" aria-hidden="true"></span>
+          <div class="aperture-scanline" aria-hidden="true"></div>
+
+          <input
+            id="fileInput"
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+            hidden
+          />
+          <input
+            id="dirInput"
+            type="file"
+            webkitdirectory
+            directory
+            multiple
+            hidden
+          />
+
+          <div class="aperture-badge">支持拖拽文件/文件夹 · CTRL+V 粘贴截图 · 批量 ZIP 导出</div>
+          <h2 class="aperture-title">拖入图片或整个文件夹，立即开始本地极速压缩</h2>
+          <p class="aperture-formats">
+            <span>JPEG</span>
+            <span>PNG / PNG8</span>
+            <span>WebP / 动图</span>
+            <span>AVIF (浏览器 SSIM)</span>
+            <span>GIF / 动图</span>
+            <span>文件夹递归</span>
+          </p>
+
+          <div class="aperture-actions">
+            <button id="pickBtn" type="button" class="btn btn-primary">
+              <span>选择图片（可多选）</span>
+            </button>
+            <button id="pickDirBtn" type="button" class="btn btn-secondary">
+              <span>选择文件夹</span>
+            </button>
+            <button id="sampleBtn" type="button" class="btn btn-secondary">
+              <span>内置示例图测试</span>
+            </button>
+            <button id="rerunBtn" type="button" class="btn btn-secondary hidden">
+              <span>重新处理当前批次</span>
+            </button>
+            <button id="clearBtn" type="button" class="btn btn-ghost hidden">
+              <span>清空结果</span>
+            </button>
+          </div>
+        </section>
+
+        <section id="progressPanel" class="progress-panel hidden" aria-live="polite" data-state="idle">
+          <div class="progress-header">
+            <div class="progress-status">
+              <span class="progress-spinner" aria-hidden="true"></span>
+              <span id="progressLabel" class="progress-label">准备处理...</span>
+            </div>
+            <div class="progress-right">
+              <div class="progress-numbers">
+                <span id="progressCount" class="progress-count">0/0</span>
+                <span id="progressPct" class="progress-pct">0%</span>
+              </div>
+              <button id="cancelBtn" type="button" class="btn btn-ghost btn-xs hidden">停止处理</button>
+            </div>
+          </div>
+          <div
+            id="progressTrack"
+            class="progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <div id="progressSubtext" class="progress-subtext"></div>
+        </section>
+
+        <section id="summaryBar" class="telemetry-bar hidden" aria-live="polite"></section>
+        <section id="results" class="results-grid" aria-label="优化结果列表"></section>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
